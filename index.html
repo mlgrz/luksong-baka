@@ -376,9 +376,11 @@
 
       /* Kenneth's GIF is square with his body in the middle ~46%,
          so sizes below are fractions of --char-w. */
+      .window-grid {
+        --char-w: clamp(200px, min(30vw, 54vh), 480px);
+      }
       .talk {
         grid-area: talk;
-        --char-w: clamp(200px, min(30vw, 54vh), 480px);
         position: relative;
         display: flex;
         align-items: flex-end;
@@ -570,18 +572,39 @@
       /* Gameplay: one illustration per dialogue line */
       .step-stage {
         position: relative;
+        /* The text box starts at 64% of Kenneth's width, so center pictures over the box */
+        --box-x: calc(var(--char-w) * 0.7);
+        padding-left: var(--box-x);
+        place-items: center;
       }
       .step-img {
         position: absolute;
-        inset: 0;
-        width: 100%;
+        inset: 0 0 0 var(--box-x);
+        width: calc(100% - var(--box-x));
         height: 100%;
         object-fit: contain;
-        object-position: right center;
+        object-position: center;
         filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.4));
         transition:
           opacity 0.25s ease,
           transform 0.25s ease;
+      }
+      /* History photos: a framed picture, static so the frame hugs the photo */
+      .step-img.photo {
+        position: static;
+        width: auto;
+        height: auto;
+        max-width: 100%;
+        max-height: 100%;
+        border: clamp(6px, 0.8vw, 12px) solid #1b1210;
+        border-radius: 14px;
+        box-sizing: border-box;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+        filter: none;
+      }
+      .scene.blurred {
+        filter: blur(6px) brightness(0.85);
+        transform: scale(1.06); /* hide the soft blurred edges */
       }
       .step-img.swapping {
         opacity: 0;
@@ -908,9 +931,6 @@
         .stage {
           place-items: center;
         }
-        .step-img {
-          object-position: center;
-        }
         .viewer {
           width: 100%;
           height: 100%;
@@ -918,8 +938,13 @@
         }
 
         /* Kenneth stands on the top-left of a full-width text box */
-        .talk {
+        .window-grid {
           --char-w: clamp(104px, 31vw, 150px);
+        }
+        .step-stage {
+          --box-x: 0px; /* text box is full width here */
+        }
+        .talk {
           display: block;
           padding-top: calc(var(--char-w) * 0.55);
         }
@@ -955,7 +980,7 @@
         }
         /* Bigger Kenneth: rises well above the nameplate; his legs run off the
            bottom of the screen (the screen clips them) so the text box stays short. */
-        .talk {
+        .window-grid {
           --char-w: clamp(220px, 70vh, 340px);
         }
         .character {
@@ -1073,8 +1098,10 @@
 
     <!-- ============ HISTORY ============ -->
     <section class="screen" id="screen-history" hidden>
-      <div class="scene placeholder" data-layer="a"></div>
-      <div class="scene placeholder" data-layer="b" style="opacity: 0"></div>
+      <div
+        class="scene blurred"
+        style="background-image: url(&quot;assets/background-brgy.png&quot;)"
+      ></div>
       <button
         class="back icon-btn"
         data-go="menu"
@@ -1086,7 +1113,10 @@
       <div class="screen-inner">
         <div class="window-grid">
           <img class="win-label" src="assets/label-history.png" alt="History" />
-          <div class="stage"></div>
+          <!-- Picture for the current dialogue line (CONFIG.scenes[line.scene].image) -->
+          <div class="stage step-stage">
+            <img class="step-img photo" id="hist-img" alt="" hidden />
+          </div>
           <div class="talk" data-dialogue="history"></div>
         </div>
       </div>
@@ -1164,7 +1194,10 @@
           h5: { image: "assets/history-dialogue-5-6.jpg", label: "Line 5" },
           h6: { image: "assets/history-dialogue-6.jpg", label: "Line 6" },
           h7: { image: "assets/history-dialogue-7-8.jfif", label: "Lines 7–8" },
-          h9: { image: "assets/history-dialogue-9-10.jpg", label: "Lines 9–10" },
+          h9: {
+            image: "assets/history-dialogue-9-10.jpg",
+            label: "Lines 9–10",
+          },
         },
 
         dialogues: {
@@ -1507,34 +1540,34 @@
         };
       }
 
-      /* History: crossfade between two background layers */
-      const histScreen = document.getElementById("screen-history");
-      const layers = [
-        histScreen.querySelector('[data-layer="a"]'),
-        histScreen.querySelector('[data-layer="b"]'),
-      ];
-      let front = 0,
-        currentScene = null;
-      function paintScene(el, key) {
-        const s = CONFIG.scenes[key];
-        if (!s) return;
-        el.classList.toggle("placeholder", !s.image);
-        el.style.backgroundImage = s.image ? `url("${s.image}")` : "";
-        el.style.setProperty("--bgA", s.a);
-        el.style.setProperty("--bgB", s.b);
-        el.innerHTML = s.image
-          ? ""
-          : `<span class="scene-label">${s.label}</span>`;
+      /* History + Gameplay: show the picture for the current line (none if the line has none) */
+      function makeStepper(img) {
+        let cur = null,
+          timer = null;
+        return (src) => {
+          src = src || null;
+          if (src === cur) return;
+          cur = src;
+          clearTimeout(timer);
+          const swap = () => {
+            img.hidden = !src;
+            if (src) img.src = src;
+            img.classList.remove("swapping");
+          };
+          if (reduceMotion || img.hidden) return swap();
+          img.classList.add("swapping"); // fade out, then fade the new one in
+          timer = setTimeout(swap, 250);
+        };
       }
-      function setScene(key) {
-        if (!key || key === currentScene) return;
-        const back = layers[1 - front];
-        paintScene(back, key);
-        back.style.opacity = 1;
-        layers[front].style.opacity = 0;
-        front = 1 - front;
-        currentScene = key;
-      }
+      const setHistImg = makeStepper(document.getElementById("hist-img"));
+      const setStep = makeStepper(document.getElementById("step-img"));
+      // preload so pictures swap instantly
+      Object.values(CONFIG.scenes).forEach(
+        (s) => s.image && (new Image().src = s.image),
+      );
+      CONFIG.dialogues.gameplay.forEach(
+        (l) => l.image && (new Image().src = l.image),
+      );
 
       const dialogues = {};
       document.querySelectorAll("[data-dialogue]").forEach((host) => {
@@ -1543,7 +1576,7 @@
           host,
           CONFIG.dialogues[key],
           key === "history"
-            ? (l) => setScene(l.scene)
+            ? (l) => setHistImg(CONFIG.scenes[l.scene]?.image)
             : key === "gameplay"
               ? (l) => setStep(l.image)
               : null,
@@ -1590,28 +1623,6 @@
           v.innerHTML = `<div class="empty"><strong style="font-family:var(--display);font-size:1.4rem">Sketchfab viewer</strong><span>Set <code>CONFIG.sketchfabModelId</code> to load the model.</span></div>`;
         }
         viewerMounted = true;
-      }
-
-      /* Gameplay: show the illustration for the current line (none if the line has no image) */
-      const stepImg = document.getElementById("step-img");
-      let stepSrc = null,
-        stepTimer = null;
-      CONFIG.dialogues.gameplay.forEach((l) => {
-        if (l.image) new Image().src = l.image; // preload so steps swap instantly
-      });
-      function setStep(src) {
-        src = src || null;
-        if (src === stepSrc) return;
-        stepSrc = src;
-        clearTimeout(stepTimer);
-        const swap = () => {
-          stepImg.hidden = !src;
-          if (src) stepImg.src = src;
-          stepImg.classList.remove("swapping");
-        };
-        if (reduceMotion || stepImg.hidden) return swap();
-        stepImg.classList.add("swapping"); // fade out, then fade the new one in
-        stepTimer = setTimeout(swap, 250);
       }
 
       /* Parchment image override */
