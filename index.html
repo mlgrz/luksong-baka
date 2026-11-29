@@ -624,20 +624,55 @@
         box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
         box-sizing: border-box;
       }
-      .viewer iframe {
+      .viewer {
+        position: relative;
+        background: radial-gradient(ellipse at 48% 40%, #f5f3dd, #d4dbbf 76%, #c1cbab);
+      }
+      .viewer model-viewer {
         width: 100%;
         height: 100%;
-        border: 0;
         display: block;
+        --poster-color: transparent;
+        --progress-bar-color: #5e2408;
       }
-      .viewer .empty {
+      .viewer-poster {
+        position: absolute;
+        inset: 0;
+        width: 100%;
         height: 100%;
-        display: grid;
-        place-content: center;
-        text-align: center;
-        gap: 0.4em;
-        padding: 1em;
-        color: #3a2a24;
+        object-fit: contain;
+        pointer-events: none;
+      }
+      .viewer-status {
+        position: absolute;
+        top: 12px;
+        left: 14px;
+        max-width: 85%;
+        padding: 6px 11px;
+        border-radius: 8px;
+        background: rgba(255, 249, 232, 0.92);
+        color: #3a1b0a;
+        font-size: 0.9rem;
+        pointer-events: none;
+      }
+      .viewer-reset {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 600;
+        padding: 0.45em 0.9em;
+        border-radius: 8px;
+        border: 2px solid #5a2a0c;
+        background: #fff9e8;
+        color: #3a1b0a;
+        cursor: pointer;
+      }
+      .viewer-status[hidden],
+      .viewer-reset[hidden],
+      .viewer-poster[hidden] {
+        display: none;
       }
 
       /* ---------- Image assets ---------- */
@@ -1185,8 +1220,11 @@
         loader: { initialMs: 2600, windowMs: 1400 },
         parchmentImage: "", // unused: landing now uses assets/landing-background.PNG
         characterImage: "./assets/Kenneth-Idle.gif", // Kenneth PNG with transparent background
-        sketchfabModelId:
-          "luksong-baka-prototypev2-764dc83dcada4c5c8048b0b93fee2caf", // e.g. "a1b2c3d4..." from the Sketchfab model URL
+        // Diorama 3D model (shown with Google's <model-viewer>, bundled in assets/model-viewer.min.js)
+        diorama: {
+          model: "assets/diorama.glb",
+          poster: "assets/diorama-poster.webp", // still image shown while the model loads
+        },
 
         // History backgrounds, keyed by name. Dialogue lines reference these keys.
         scenes: {
@@ -1610,19 +1648,51 @@
         }
       });
 
-      /* Diorama: Sketchfab embed */
+      /* Diorama: 3D model viewer. The library and the ~21 MB model load only when the window opens. */
       let viewerMounted = false;
       function mountViewer() {
         if (viewerMounted) return;
-        const v = document.getElementById("viewer");
-        if (CONFIG.sketchfabModelId) {
-          v.innerHTML = `<iframe title="Luksong Baka diorama" allow="autoplay; fullscreen; xr-spatial-tracking" allowfullscreen
-
-                              src="https://sketchfab.com/models/${CONFIG.sketchfabModelId.split("-").pop()}/embed?autostart=1&ui_theme=dark&ui_infos=0&ui_watermark=0"></iframe>`;
-        } else {
-          v.innerHTML = `<div class="empty"><strong style="font-family:var(--display);font-size:1.4rem">Sketchfab viewer</strong><span>Set <code>CONFIG.sketchfabModelId</code> to load the model.</span></div>`;
-        }
         viewerMounted = true;
+        const v = document.getElementById("viewer");
+        const { model, poster } = CONFIG.diorama;
+        v.innerHTML = `
+          <model-viewer camera-controls touch-action="pan-y" autoplay
+            shadow-intensity="0.5" exposure="1" camera-orbit="30deg 67deg auto"
+            interaction-prompt="none" alt="Interactive 3D Luksong Baka diorama"></model-viewer>
+          <img class="viewer-poster" src="${poster}" alt="" />
+          <div class="viewer-status" role="status">Loading diorama…</div>
+          <button class="viewer-reset" type="button" hidden>Reset view</button>`;
+        const mv = v.querySelector("model-viewer");
+        const posterEl = v.querySelector(".viewer-poster");
+        const status = v.querySelector(".viewer-status");
+        const reset = v.querySelector(".viewer-reset");
+        const say = (t) => {
+          status.textContent = t;
+          status.hidden = !t;
+        };
+        const gl = document.createElement("canvas").getContext("webgl2");
+        if (!gl) return say("Enable WebGL in your browser to explore the diorama in 3D.");
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+        mv.addEventListener("progress", (e) =>
+          say(`Loading diorama… ${Math.round(e.detail.totalProgress * 100)}%`),
+        );
+        mv.addEventListener("load", () => {
+          posterEl.hidden = true;
+          reset.hidden = false;
+          say("");
+        });
+        mv.addEventListener("error", () =>
+          say("Couldn’t load the diorama. Check your connection and reopen this page."),
+        );
+        reset.addEventListener("click", () => {
+          mv.cameraOrbit = "30deg 67deg auto";
+          mv.cameraTarget = "auto auto auto";
+          mv.fieldOfView = "auto";
+        });
+        import("./assets/model-viewer.min.js")
+          .then(() => customElements.whenDefined("model-viewer"))
+          .then(() => (mv.src = model))
+          .catch(() => say("Couldn’t start the 3D viewer."));
       }
 
       /* Parchment image override */
